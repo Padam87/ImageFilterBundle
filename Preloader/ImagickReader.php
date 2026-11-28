@@ -10,13 +10,13 @@ use Padam87\ImageFilterBundle\Hint\SizeHint;
 
 /**
  * Reads a page into Imagick: the PNG a preloader rendered of it, or the source itself when no preloader did (none
- * supports the file, its tool is missing, or it failed and fell back).
+ * supports the file, or it failed and fell back).
  *
- * Reading a source itself, it follows the size hint too, so the output doesn't depend on which tools are installed:
+ * Reading a source itself, it follows the size hint too, so the output doesn't depend on which preloaders are enabled:
  *
  * - JPEGs: no preloader reads them, so this is the only place a size hint can help them. libjpeg decodes at 1/2, 1/4
  *   or 1/8 straight away, so a 6000 pixel photo's thumbnail doesn't decode 6000 pixels first
- * - vector sources Imagick reads through its delegates (a PDF without mutool, an SVG without rsvg): read at the
+ * - vector sources Imagick reads through its delegates (a PDF with mutool disabled, an SVG with rsvg disabled): read at the
  *   resolution that gives the size, instead of the preset's fixed one
  */
 class ImagickReader

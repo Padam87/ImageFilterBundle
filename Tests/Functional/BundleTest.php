@@ -7,8 +7,11 @@ namespace Padam87\ImageFilterBundle\Tests\Functional;
 use Padam87\ImageFilterBundle\ImageFilter;
 use Padam87\ImageFilterBundle\Message\FilterImageMessage;
 use Padam87\ImageFilterBundle\Preloader\FfmpegPreloader;
+use Padam87\ImageFilterBundle\Preloader\GhostscriptPreloader;
 use Padam87\ImageFilterBundle\Preloader\MutoolPreloader;
 use Padam87\ImageFilterBundle\Preloader\PreloaderChain;
+use Padam87\ImageFilterBundle\Preloader\RsvgPreloader;
+use Padam87\ImageFilterBundle\Exception\PreloaderUnavailableException;
 use Padam87\ImageFilterBundle\Preset\PresetRegistry;
 use Padam87\ImageFilterBundle\Tests\Fixtures;
 use PHPUnit\Framework\TestCase;
@@ -47,8 +50,10 @@ final class BundleTest extends TestCase
         self::assertSame(['original', 'gray', 'thumbnail'], array_keys($presets->all()));
         self::assertSame('thumbnail/v3', $presets->get('thumbnail')->directory());
         self::assertSame(['thumbnail' => ['width' => 100, 'height' => 100], 'pad' => ['width' => 100, 'height' => 100]], $presets->get('thumbnail')->filters);
-        self::assertTrue($container->has(MutoolPreloader::class));
-        self::assertFalse($container->has(FfmpegPreloader::class), 'a disabled preloader is not there');
+        self::assertTrue($container->has(RsvgPreloader::class), 'enabled');
+        self::assertTrue($container->has(GhostscriptPreloader::class), 'enabled by the shorthand');
+        self::assertFalse($container->has(MutoolPreloader::class), 'disabled by default');
+        self::assertFalse($container->has(FfmpegPreloader::class), 'disabled by default');
         self::assertInstanceOf(PreloaderChain::class, $container->get(PreloaderChain::class));
     }
 
@@ -90,6 +95,17 @@ final class BundleTest extends TestCase
         self::assertStringContainsString('max-age=31536000', $cacheControl);
         self::assertStringNotContainsString('private', $cacheControl);
         self::assertFalse($response->headers->has('Symfony-Session-NoAutoCacheControl'), 'the internal header is not sent');
+    }
+
+    public function testAnEnabledPreloaderWithoutItsToolFailsLoudly(): void
+    {
+        $svg = $this->projectDir . '/public/uploads/logo.svg';
+        file_put_contents($svg, '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
+
+        $this->expectException(PreloaderUnavailableException::class);
+
+        // not the placeholder: a configuration error, not a broken file
+        $this->kernel->handle(Request::create((string) $this->imageFilter()->getPublicUrl($svg)), catch: false);
     }
 
     public function testWithoutAKeyNotFound(): void

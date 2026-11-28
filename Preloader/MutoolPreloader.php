@@ -68,10 +68,6 @@ class MutoolPreloader extends AbstractProcessPreloader
 
     public function probe(string $path): ?Probe
     {
-        if (!$this->isAvailable()) {
-            return null;
-        }
-
         try {
             $pages = $this->pages($path);
         } catch (PreloadFailedException) {

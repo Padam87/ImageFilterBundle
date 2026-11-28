@@ -27,6 +27,11 @@ abstract class AbstractProcessPreloader implements PreloaderInterface
         return $this->available ??= $this->find($this->binary);
     }
 
+    public function binary(): string
+    {
+        return $this->binary;
+    }
+
     public function onFailure(): OnFailure
     {
         return $this->onFailure;

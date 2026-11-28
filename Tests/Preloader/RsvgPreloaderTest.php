@@ -7,6 +7,7 @@ namespace Padam87\ImageFilterBundle\Tests\Preloader;
 use Padam87\ImageFilterBundle\Preloader\ImagickReader;
 use Padam87\ImageFilterBundle\Preloader\PreloaderChain;
 use Padam87\ImageFilterBundle\Preloader\RsvgPreloader;
+use Padam87\ImageFilterBundle\Exception\PreloaderUnavailableException;
 use Padam87\ImageFilterBundle\Hint\Hints;
 use Padam87\ImageFilterBundle\Hint\SizeHint;
 use Padam87\ImageFilterBundle\Tests\Fixtures;
@@ -59,11 +60,19 @@ final class RsvgPreloaderTest extends TestCase
         }
     }
 
-    public function testWithoutRsvgImagickReadsIt(): void
+    public function testEnabledWithoutRsvgFailsLoudly(): void
+    {
+        $this->expectException(PreloaderUnavailableException::class);
+        $this->expectExceptionMessage('rsvg-convert-not-installed');
+
+        new PreloaderChain([new RsvgPreloader(binary: 'rsvg-convert-not-installed')])->preload($this->svg(), 1, 'image/svg+xml');
+    }
+
+    public function testDisabledImagickReadsIt(): void
     {
         $svg = $this->svg();
 
-        self::assertNull(new PreloaderChain([new RsvgPreloader(binary: 'rsvg-convert-not-installed')])->preload($svg, 1, 'image/svg+xml'), 'skipped');
+        self::assertNull(new PreloaderChain([])->preload($svg, 1, 'image/svg+xml'));
 
         $image = new \Imagick();
         new ImagickReader()->read($image, $svg, 1, 'image/svg+xml');

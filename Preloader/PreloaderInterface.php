@@ -19,7 +19,7 @@ interface PreloaderInterface
     public function supports(string $path, string $mimeType): bool;
 
     /**
-     * The tool is installed; a missing tool is skipped, never a failure
+     * The tool is installed: an enabled preloader whose tool is not throws a PreloaderUnavailableException in the chain
      */
     public function isAvailable(): bool;
 

@@ -44,7 +44,8 @@ trait Fixtures
 
     /**
      * @param array<string, array<string, mixed>> $presets
-     * @param list<PreloaderInterface>|null       $preloaders default: mutool and ghostscript
+     * @param list<PreloaderInterface>|null       $preloaders default: mutool and ghostscript, those installed (as
+     *                                                       an app enables only what it has)
      */
     protected function imageFilter(array $presets, ?array $preloaders = null, ?MessageBusInterface $bus = null, string $fallbackBaseUrl = ''): ImageFilter
     {
@@ -56,7 +57,7 @@ trait Fixtures
 
         return new ImageFilter(
             new PresetRegistry($presets),
-            new PreloaderChain($preloaders ?? [new MutoolPreloader(), new GhostscriptPreloader()]),
+            new PreloaderChain($preloaders ?? array_filter([new MutoolPreloader(), new GhostscriptPreloader()], fn (PreloaderInterface $preloader) => $preloader->isAvailable())),
             new ImagickReader(),
             new FilterRegistry(new ServiceLocator($filters)),
             new ResolveToken('test secret'),

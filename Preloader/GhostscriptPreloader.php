@@ -13,7 +13,7 @@ use Padam87\ImageFilterBundle\Hint\Hints;
  * With a size hint, an EPS is drawn at the resolution that gives that size (from its bounding box); PostScript, whose
  * page sizes are not known before drawing, at the configured resolution.
  *
- * PDFs are mutool's; with mutool disabled or missing, Imagick reads them with Ghostscript anyway.
+ * PDFs are mutool's; with mutool disabled, Imagick reads them with Ghostscript anyway.
  */
 class GhostscriptPreloader extends AbstractProcessPreloader
 {

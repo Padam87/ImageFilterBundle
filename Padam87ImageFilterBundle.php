@@ -86,12 +86,12 @@ class Padam87ImageFilterBundle extends AbstractBundle
                     ->end()
                 ->end()
                 ->arrayNode('preloaders')
-                    ->info('Render a source to a PNG before Imagick; a missing tool is skipped, Imagick reads the file itself')
+                    ->info('Render a source to a PNG before Imagick; all disabled by default. An enabled one whose tool is not installed throws a PreloaderUnavailableException')
                     ->addDefaultsIfNotSet()
                     ->children();
 
         foreach (self::PRELOADERS as $name => [, , $defaults]) {
-            $node = $preloaders->arrayNode($name)->addDefaultsIfNotSet()->canBeDisabled()->children();
+            $node = $preloaders->arrayNode($name)->addDefaultsIfNotSet()->canBeEnabled()->children();
 
             foreach ($defaults as $key => $default) {
                 match (true) {

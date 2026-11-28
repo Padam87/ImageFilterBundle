@@ -81,8 +81,10 @@ final class TestKernel extends Kernel
         $container->extension('padam87_image_filter', [
             'placeholder' => '%kernel.project_dir%/public/placeholder.png',
             'preloaders' => [
-                'rsvg' => ['binary' => 'rsvg-convert-not-installed'],
-                'ffmpeg' => false,
+                // disabled by default: mutool and ffmpeg stay so; the shorthand
+                'ghostscript' => true,
+                // enabled, but not installed: fails loudly
+                'rsvg' => ['enabled' => true, 'binary' => 'rsvg-convert-not-installed'],
             ],
             'presets' => [
                 'original' => ['format' => 'webp'],

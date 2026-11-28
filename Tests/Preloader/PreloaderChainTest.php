@@ -6,6 +6,7 @@ namespace Padam87\ImageFilterBundle\Tests\Preloader;
 
 use Padam87\ImageFilterBundle\Exception\ImageFilterException;
 use Padam87\ImageFilterBundle\Exception\PreloadFailedException;
+use Padam87\ImageFilterBundle\Exception\PreloaderUnavailableException;
 use Padam87\ImageFilterBundle\Hint\Hints;
 use Padam87\ImageFilterBundle\Hint\SizeHint;
 use Padam87\ImageFilterBundle\Preloader\OnFailure;
@@ -51,14 +52,27 @@ final class PreloaderChainTest extends TestCase
         self::assertEquals(new SizeHint(400, 300, true), $preloader->hint());
     }
 
-    public function testAMissingToolIsSkipped(): void
+    public function testAMissingToolFailsLoudly(): void
     {
-        self::assertNull(new PreloaderChain([$this->preloader(available: false, onFailure: OnFailure::Fail)])->preload($this->image('a.png', 30, 20), 1, 'image/png'));
+        $this->expectException(PreloaderUnavailableException::class);
+
+        new PreloaderChain([$this->preloader(available: false, onFailure: OnFailure::Fallback)])->preload($this->image('a.png', 30, 20), 1, 'image/png');
+    }
+
+    public function testAMissingToolFailsLoudlyInTheProbeToo(): void
+    {
+        $this->expectException(PreloaderUnavailableException::class);
+
+        new PreloaderChain([$this->preloader(available: false)])->probe($this->image('a.png', 30, 20), 'image/png');
     }
 
     public function testAnUnsupportedFileIsSkipped(): void
     {
-        self::assertNull(new PreloaderChain([$this->preloader(supports: false, onFailure: OnFailure::Fail)])->preload($this->image('a.png', 30, 20), 1, 'image/png'));
+        // its tool doesn't matter for a file it doesn't read
+        $chain = new PreloaderChain([$this->preloader(supports: false, available: false, onFailure: OnFailure::Fail)]);
+
+        self::assertNull($chain->preload($this->image('a.png', 30, 20), 1, 'image/png'));
+        self::assertNull($chain->probe($this->image('a.png', 30, 20), 'image/png'));
     }
 
     public function testAFailureFallsBackToTheNextOne(): void

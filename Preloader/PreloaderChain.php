@@ -6,12 +6,12 @@ namespace Padam87\ImageFilterBundle\Preloader;
 
 use Padam87\ImageFilterBundle\Exception\ImageFilterException;
 use Padam87\ImageFilterBundle\Exception\PreloadFailedException;
+use Padam87\ImageFilterBundle\Hint\Hints;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
 /**
- * Reads a page of a source into Imagick: through the first preloader that supports it, is available and succeeds,
- * otherwise Imagick reads the source itself.
+ * The preloaders, by priority: the first one that supports the file, is available and succeeds renders the page.
  */
 class PreloaderChain
 {
@@ -30,9 +30,12 @@ class PreloaderChain
     }
 
     /**
-     * @throws ImageFilterException a preloader with on_failure: fail failed, or Imagick can't read the source
+     * @return string|null a temporary PNG of the page, deleted by the caller; null: no preloader rendered it (none
+     *                     supports the file, their tools are missing, or they failed and fell back)
+     *
+     * @throws ImageFilterException a preloader with on_failure: fail failed
      */
-    public function read(\Imagick $image, string $path, int $page, string $mimeType): void
+    public function preload(string $path, int $page, string $mimeType, Hints $hints = new Hints()): ?string
     {
         foreach ($this->preloaders as $preloader) {
             if (!$preloader->supports($path, $mimeType) || !$preloader->isAvailable()) {
@@ -40,42 +43,21 @@ class PreloaderChain
             }
 
             try {
-                $png = $preloader->preload($path, $page);
+                return $preloader->preload($path, $page, $hints);
             } catch (PreloadFailedException $e) {
                 if (OnFailure::Fail === $preloader->onFailure()) {
                     throw new ImageFilterException(sprintf('Page %d of "%s": %s', $page, $path, $e->getMessage()), previous: $e);
                 }
 
                 $this->logger->info('Image filter preloader failed, falling back: {message}', ['message' => $e->getMessage(), 'path' => $path]);
-
-                continue;
             }
-
-            try {
-                $image->readImage('png:' . $png);
-            } catch (\ImagickException $e) {
-                throw new ImageFilterException(sprintf('Page %d of "%s": %s', $page, $path, $e->getMessage()), previous: $e);
-            } finally {
-                @unlink($png);
-            }
-
-            return;
         }
 
-        try {
-            $image->readImage($path . '[' . ($page - 1) . ']');
-        } catch (\ImagickException $e) {
-            throw new ImageFilterException(sprintf('Page %d of "%s": %s', $page, $path, $e->getMessage()), previous: $e);
-        }
-
-        // a page past the last one of a multi-page file reads as nothing in some Imagick versions
-        if (0 === $image->getNumberImages()) {
-            throw new ImageFilterException(sprintf('"%s" has no page %d.', $path, $page));
-        }
+        return null;
     }
 
     /**
-     * The page count and the first page's size: from the first preloader that knows it, otherwise Imagick's ping
+     * The page count and the first page's size, from the first preloader that knows it; null: none does
      */
     public function probe(string $path, string $mimeType): ?Probe
     {
@@ -85,18 +67,6 @@ class PreloaderChain
             }
         }
 
-        $image = new \Imagick();
-
-        try {
-            $image->pingImage($path);
-        } catch (\ImagickException) {
-            return null;
-        }
-
-        // the frames of an animation are not pages
-        $pages = in_array(strtolower($image->getImageFormat()), ['gif', 'webp', 'apng', 'png'], true) ? 1 : $image->getNumberImages();
-        $image->setIteratorIndex(0);
-
-        return new Probe(max(1, $pages), $image->getImageWidth(), $image->getImageHeight());
+        return null;
     }
 }

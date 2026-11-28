@@ -34,4 +34,10 @@ final class PadFilter implements FilterInterface
         );
         $image->setImagePage(0, 0, 0, 0);
     }
+
+    public function hints(array $options): iterable
+    {
+        // the canvas around the image: the image itself is sized by the filters before it
+        yield from [];
+    }
 }

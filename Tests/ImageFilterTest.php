@@ -6,7 +6,10 @@ namespace Padam87\ImageFilterBundle\Tests;
 
 use Padam87\ImageFilterBundle\Exception\ImageFilterException;
 use Padam87\ImageFilterBundle\Exception\UnknownPresetException;
+use Padam87\ImageFilterBundle\Hint\Hints;
 use Padam87\ImageFilterBundle\Message\FilterImageMessageAsync;
+use Padam87\ImageFilterBundle\Preloader\OnFailure;
+use Padam87\ImageFilterBundle\Preloader\PreloaderInterface;
 use Padam87\ImageFilterBundle\Preloader\Probe;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Finder\Finder;
@@ -139,6 +142,52 @@ final class ImageFilterTest extends TestCase
         $imageFilter->apply($path);
 
         self::assertSame([20, 40, 'webp'], self::identify($imageFilter->getFilteredFile($path)->getPathname()));
+    }
+
+    public function testThePreloadersPngIsReadAndDeleted(): void
+    {
+        $rendered = $this->image('rendered.png', 70, 90);
+        $preloader = new class($rendered) implements PreloaderInterface {
+            public ?string $png = null;
+
+            public function __construct(private readonly string $rendered)
+            {
+            }
+
+            public function supports(string $path, string $mimeType): bool
+            {
+                return true;
+            }
+
+            public function isAvailable(): bool
+            {
+                return true;
+            }
+
+            public function onFailure(): OnFailure
+            {
+                return OnFailure::Fail;
+            }
+
+            public function preload(string $path, int $page = 1, Hints $hints = new Hints()): string
+            {
+                copy($this->rendered, $this->png = sys_get_temp_dir() . '/preloaded_' . bin2hex(random_bytes(4)) . '.png');
+
+                return $this->png;
+            }
+
+            public function probe(string $path): ?Probe
+            {
+                return null;
+            }
+        };
+
+        $source = $this->image('source.png', 300, 200);
+        $imageFilter = $this->imageFilter(self::PRESETS, [$preloader]);
+        $imageFilter->apply($source);
+
+        self::assertSame([70, 90, 'webp'], self::identify($imageFilter->getFilteredFile($source)->getPathname()), 'the preloader\'s image');
+        self::assertFileDoesNotExist((string) $preloader->png, 'the temporary PNG is deleted');
     }
 
     public function testPassthroughLinksImages(): void

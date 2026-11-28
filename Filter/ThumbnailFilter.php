@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Padam87\ImageFilterBundle\Filter;
 
 use Padam87\ImageFilterBundle\Preset\Preset;
+use Padam87\ImageFilterBundle\Hint\SizeHint;
 
 /**
  * Fits the image in the box (bestfit) or scales it to exactly that size; fill pads it to the box with the preset's
@@ -31,5 +32,13 @@ final class ThumbnailFilter implements FilterInterface
 
         $image->setImageBackgroundColor($preset->background);
         $image->thumbnailImage($width, $height, $bestfit, $bestfit && ($options['fill'] ?? false));
+    }
+
+    public function hints(array $options): iterable
+    {
+        [$width, $height] = Size::box($options);
+
+        // exact (not bestfit): both sides are scaled to the box
+        yield new SizeHint($width, $height, !($options['bestfit'] ?? true));
     }
 }

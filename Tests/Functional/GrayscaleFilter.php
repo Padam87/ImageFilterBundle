@@ -18,4 +18,9 @@ final class GrayscaleFilter implements FilterInterface
     {
         $image->transformImageColorspace(\Imagick::COLORSPACE_GRAY);
     }
+
+    public function hints(array $options): iterable
+    {
+        yield from [];
+    }
 }

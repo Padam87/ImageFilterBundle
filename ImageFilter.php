@@ -6,7 +6,9 @@ namespace Padam87\ImageFilterBundle;
 
 use Padam87\ImageFilterBundle\Exception\ImageFilterException;
 use Padam87\ImageFilterBundle\Filter\FilterRegistry;
+use Padam87\ImageFilterBundle\Hint\Hints;
 use Padam87\ImageFilterBundle\Message\FilterImageMessageAsync;
+use Padam87\ImageFilterBundle\Preloader\ImagickReader;
 use Padam87\ImageFilterBundle\Preloader\PreloaderChain;
 use Padam87\ImageFilterBundle\Preloader\Probe;
 use Padam87\ImageFilterBundle\Preset\Preset;
@@ -30,6 +32,9 @@ class ImageFilter
     /** Formats without an alpha channel: flattened onto the background */
     private const array OPAQUE_FORMATS = ['jpg', 'jpeg', 'bmp'];
 
+    /** @var array<string, Hints> */
+    private array $hints = [];
+
     private readonly string $projectDir;
     private readonly string $publicDir;
     private readonly string $mediaDir;
@@ -37,6 +42,7 @@ class ImageFilter
     public function __construct(
         private readonly PresetRegistry $presets,
         private readonly PreloaderChain $preloaders,
+        private readonly ImagickReader $reader,
         private readonly FilterRegistry $filters,
         private readonly ResolveToken $token,
         private readonly ?MessageBusInterface $bus,
@@ -124,7 +130,23 @@ class ImageFilter
         $image->setResolution($preset->resolution, $preset->resolution);
         $image->setBackgroundColor($preset->background);
 
-        $this->preloaders->read($image, $path, $page, $mimeType ?? $this->mimeType($path));
+        $mimeType ??= $this->mimeType($path);
+        $hints = $this->hints($preset);
+
+        // a preloader's PNG of the page, or the source itself
+        $png = $this->preloaders->preload($path, $page, $mimeType, $hints);
+
+        try {
+            if (null === $png) {
+                $this->reader->read($image, $path, $page, $mimeType, $hints);
+            } else {
+                $this->reader->read($image, $png, 1, 'image/png');
+            }
+        } finally {
+            if (null !== $png) {
+                @unlink($png);
+            }
+        }
 
         try {
             $image->setIteratorIndex(0);
@@ -154,6 +176,26 @@ class ImageFilter
         }
 
         return $image;
+    }
+
+    /**
+     * Every hint the preset's filters yield, in their order
+     */
+    public function hints(Preset|string $preset): Hints
+    {
+        $preset = $preset instanceof Preset ? $preset : $this->presets->get($preset);
+
+        if (isset($this->hints[$preset->name])) {
+            return $this->hints[$preset->name];
+        }
+
+        $hints = new Hints((function () use ($preset): \Generator {
+            foreach ($preset->filters as $name => $options) {
+                yield from $this->filters->get($name)->hints($options);
+            }
+        })());
+
+        return $this->hints[$preset->name] = $hints;
     }
 
     /**
@@ -279,7 +321,7 @@ class ImageFilter
             return null;
         }
 
-        return $this->preloaders->probe($path, $this->mimeType($path));
+        return $this->preloaders->probe($path, $this->mimeType($path)) ?? $this->reader->probe($path);
     }
 
     /**

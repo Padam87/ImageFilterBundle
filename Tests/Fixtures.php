@@ -12,6 +12,7 @@ use Padam87\ImageFilterBundle\Filter\ThumbnailFilter;
 use Padam87\ImageFilterBundle\Filter\TrimFilter;
 use Padam87\ImageFilterBundle\ImageFilter;
 use Padam87\ImageFilterBundle\Preloader\GhostscriptPreloader;
+use Padam87\ImageFilterBundle\Preloader\ImagickReader;
 use Padam87\ImageFilterBundle\Preloader\MutoolPreloader;
 use Padam87\ImageFilterBundle\Preloader\PreloaderChain;
 use Padam87\ImageFilterBundle\Preloader\PreloaderInterface;
@@ -56,6 +57,7 @@ trait Fixtures
         return new ImageFilter(
             new PresetRegistry($presets),
             new PreloaderChain($preloaders ?? [new MutoolPreloader(), new GhostscriptPreloader()]),
+            new ImagickReader(),
             new FilterRegistry(new ServiceLocator($filters)),
             new ResolveToken('test secret'),
             $bus,

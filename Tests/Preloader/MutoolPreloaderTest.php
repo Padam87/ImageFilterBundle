@@ -7,6 +7,8 @@ namespace Padam87\ImageFilterBundle\Tests\Preloader;
 use Padam87\ImageFilterBundle\Exception\PreloadFailedException;
 use Padam87\ImageFilterBundle\Preloader\MutoolPreloader;
 use Padam87\ImageFilterBundle\Preloader\Probe;
+use Padam87\ImageFilterBundle\Hint\Hints;
+use Padam87\ImageFilterBundle\Hint\SizeHint;
 use Padam87\ImageFilterBundle\Tests\Fixtures;
 use PHPUnit\Framework\TestCase;
 
@@ -46,6 +48,38 @@ final class MutoolPreloaderTest extends TestCase
         } finally {
             unlink($png);
         }
+    }
+
+    public function testDrawnAtTheSizeHint(): void
+    {
+        self::requireBinary('mutool');
+
+        // A4, in points
+        $pdf = $this->pdf('a4.pdf', [[595, 842]]);
+        $preloader = new MutoolPreloader(resolution: 144, maxResolution: 600);
+
+        $sizes = [
+            'no hint' => null,
+            'fit' => new SizeHint(400, 400),
+            'cover' => new SizeHint(400, 400, cover: true),
+            'capped' => new SizeHint(100000, 100000),
+        ];
+
+        foreach ($sizes as $name => $hint) {
+            $png = $preloader->preload($pdf, 1, new Hints(array_filter([$hint])));
+            [$width, $height] = self::identify($png);
+            unlink($png);
+
+            $sizes[$name] = [$width, $height];
+        }
+
+        self::assertSame([1190, 1684], $sizes['no hint'], 'at 144 DPI');
+        // never a pixel short of the box, at most one over
+        self::assertContains($sizes['fit'][1], [400, 401], 'the height in the box');
+        self::assertEqualsWithDelta(283, $sizes['fit'][0], 1);
+        self::assertContains($sizes['cover'][0], [400, 401], 'the width covers the box');
+        self::assertEqualsWithDelta(566, $sizes['cover'][1], 1);
+        self::assertSame([4959, 7017], $sizes['capped'], 'at 600 DPI at most: 595 and 842 points, rounded up');
     }
 
     public function testAPagePastTheLastOneFails(): void

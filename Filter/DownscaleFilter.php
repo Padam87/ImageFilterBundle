@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Padam87\ImageFilterBundle\Filter;
 
 use Padam87\ImageFilterBundle\Preset\Preset;
+use Padam87\ImageFilterBundle\Hint\SizeHint;
 
 /**
  * Fits the image in the box, keeping the aspect ratio; a smaller one is left as it is
@@ -22,5 +23,12 @@ final class DownscaleFilter implements FilterInterface
         if (!Size::fits($image, $width, $height)) {
             $image->resizeImage($width, $height, \Imagick::FILTER_LANCZOS, 1, true);
         }
+    }
+
+    public function hints(array $options): iterable
+    {
+        [$width, $height] = Size::box($options);
+
+        yield new SizeHint($width, $height);
     }
 }

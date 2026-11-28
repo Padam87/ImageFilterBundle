@@ -6,6 +6,8 @@ namespace Padam87\ImageFilterBundle\Tests\Preloader;
 
 use Padam87\ImageFilterBundle\Exception\ImageFilterException;
 use Padam87\ImageFilterBundle\Exception\PreloadFailedException;
+use Padam87\ImageFilterBundle\Hint\Hints;
+use Padam87\ImageFilterBundle\Hint\SizeHint;
 use Padam87\ImageFilterBundle\Preloader\OnFailure;
 use Padam87\ImageFilterBundle\Preloader\PreloaderChain;
 use Padam87\ImageFilterBundle\Preloader\PreloaderInterface;
@@ -27,108 +29,69 @@ final class PreloaderChainTest extends TestCase
         $this->tearDownProject();
     }
 
-    public function testWithoutPreloadersImagickReadsTheSource(): void
+    public function testWithoutPreloadersNothingIsRendered(): void
     {
-        $image = new \Imagick();
-        new PreloaderChain()->read($image, $this->image('a.png', 30, 20), 1, 'image/png');
-
-        self::assertSame([30, 20], [$image->getImageWidth(), $image->getImageHeight()]);
+        self::assertNull(new PreloaderChain()->preload($this->image('a.png', 30, 20), 1, 'image/png'));
     }
 
-    public function testThePreloadersPngIsRead(): void
+    public function testThePreloadersPng(): void
     {
         $png = $this->image('rendered.png', 7, 9);
-        $copy = $png . '.copy.png';
-        copy($png, $copy);
 
-        $image = new \Imagick();
-        new PreloaderChain([$this->preloader(png: $copy)])->read($image, $this->image('source.png', 30, 20), 1, 'image/png');
+        self::assertSame($png, new PreloaderChain([$this->preloader(png: $png)])->preload($this->image('source.png', 30, 20), 1, 'image/png'));
+        self::assertFileExists($png, 'the caller deletes it, after reading it');
+    }
 
-        self::assertSame([7, 9], [$image->getImageWidth(), $image->getImageHeight()]);
-        self::assertFileDoesNotExist($copy, 'the temporary PNG is deleted');
+    public function testTheHintsArePassedOn(): void
+    {
+        $preloader = $this->preloader(png: $this->image('rendered.png', 7, 9));
+
+        new PreloaderChain([$preloader])->preload($this->image('a.png', 30, 20), 1, 'image/png', new Hints([new SizeHint(400, 300, true)]));
+
+        self::assertEquals(new SizeHint(400, 300, true), $preloader->hint());
     }
 
     public function testAMissingToolIsSkipped(): void
     {
-        $image = new \Imagick();
-        new PreloaderChain([$this->preloader(available: false, onFailure: OnFailure::Fail)])->read($image, $this->image('a.png', 30, 20), 1, 'image/png');
-
-        self::assertSame(30, $image->getImageWidth());
+        self::assertNull(new PreloaderChain([$this->preloader(available: false, onFailure: OnFailure::Fail)])->preload($this->image('a.png', 30, 20), 1, 'image/png'));
     }
 
     public function testAnUnsupportedFileIsSkipped(): void
     {
-        $image = new \Imagick();
-        new PreloaderChain([$this->preloader(supports: false, onFailure: OnFailure::Fail)])->read($image, $this->image('a.png', 30, 20), 1, 'image/png');
-
-        self::assertSame(30, $image->getImageWidth());
+        self::assertNull(new PreloaderChain([$this->preloader(supports: false, onFailure: OnFailure::Fail)])->preload($this->image('a.png', 30, 20), 1, 'image/png'));
     }
 
     public function testAFailureFallsBackToTheNextOne(): void
     {
         $png = $this->image('rendered.png', 7, 9);
 
-        $image = new \Imagick();
-        new PreloaderChain([
+        self::assertSame($png, new PreloaderChain([
             $this->preloader(fails: true, onFailure: OnFailure::Fallback),
             $this->preloader(png: $png),
-        ])->read($image, $this->image('a.png', 30, 20), 1, 'image/png');
-
-        self::assertSame(7, $image->getImageWidth());
+        ])->preload($this->image('a.png', 30, 20), 1, 'image/png'));
     }
 
-    public function testAFailureFallsBackToImagick(): void
+    public function testAFailureOfTheLastOneFallsBackToNothing(): void
     {
-        $image = new \Imagick();
-        new PreloaderChain([$this->preloader(fails: true, onFailure: OnFailure::Fallback)])->read($image, $this->image('a.png', 30, 20), 1, 'image/png');
-
-        self::assertSame(30, $image->getImageWidth());
+        self::assertNull(new PreloaderChain([$this->preloader(fails: true, onFailure: OnFailure::Fallback)])->preload($this->image('a.png', 30, 20), 1, 'image/png'));
     }
 
     public function testAFailureIsFinal(): void
     {
         $this->expectException(ImageFilterException::class);
 
-        new PreloaderChain([$this->preloader(fails: true, onFailure: OnFailure::Fail)])->read(new \Imagick(), $this->image('a.png', 30, 20), 1, 'image/png');
+        new PreloaderChain([
+            $this->preloader(fails: true, onFailure: OnFailure::Fail),
+            $this->preloader(png: $this->image('rendered.png', 7, 9)),
+        ])->preload($this->image('a.png', 30, 20), 1, 'image/png');
     }
 
-    public function testAnUnreadableSource(): void
+    public function testProbe(): void
     {
-        $path = $this->projectDir . '/public/uploads/broken.png';
-        file_put_contents($path, 'not an image');
+        $source = $this->image('a.png', 30, 20);
 
-        $this->expectException(ImageFilterException::class);
-
-        new PreloaderChain()->read(new \Imagick(), $path, 1, 'image/png');
-    }
-
-    public function testProbeAsksThePreloaderFirst(): void
-    {
-        $probe = new PreloaderChain([$this->preloader(probe: new Probe(3, 10, 20))])->probe($this->image('a.png', 30, 20), 'image/png');
-
-        self::assertEquals(new Probe(3, 10, 20), $probe);
-    }
-
-    public function testProbeWithImagick(): void
-    {
-        $probe = new PreloaderChain()->probe($this->image('a.png', 30, 20), 'image/png');
-
-        self::assertEquals(new Probe(1, 30, 20), $probe);
-    }
-
-    public function testTheFramesOfAnAnimationAreNotPages(): void
-    {
-        $path = $this->projectDir . '/public/uploads/animated.gif';
-        $gif = new \Imagick();
-
-        foreach (['red', 'blue', 'green'] as $color) {
-            $gif->newImage(10, 10, new \ImagickPixel($color));
-            $gif->setImageFormat('gif');
-        }
-
-        $gif->writeImages($path, true);
-
-        self::assertSame(1, new PreloaderChain()->probe($path, 'image/gif')?->pageCount);
+        self::assertEquals(new Probe(3, 10, 20), new PreloaderChain([$this->preloader(probe: new Probe(3, 10, 20))])->probe($source, 'image/png'));
+        self::assertNull(new PreloaderChain([$this->preloader()])->probe($source, 'image/png'), 'no preloader knows it');
     }
 
     private function preloader(
@@ -139,14 +102,17 @@ final class PreloaderChainTest extends TestCase
         ?string $png = null,
         ?Probe $probe = null,
     ): PreloaderInterface {
-        return new readonly class($supports, $available, $fails, $onFailure, $png, $probe) implements PreloaderInterface {
+        /** @var PreloaderInterface&object{hint: callable} */
+        return new class($supports, $available, $fails, $onFailure, $png, $probe) implements PreloaderInterface {
+            private ?SizeHint $hint = null;
+
             public function __construct(
-                private bool $supports,
-                private bool $available,
-                private bool $fails,
-                private OnFailure $onFailure,
-                private ?string $png,
-                private ?Probe $probe,
+                private readonly bool $supports,
+                private readonly bool $available,
+                private readonly bool $fails,
+                private readonly OnFailure $onFailure,
+                private readonly ?string $png,
+                private readonly ?Probe $probe,
             ) {
             }
 
@@ -165,8 +131,10 @@ final class PreloaderChainTest extends TestCase
                 return $this->onFailure;
             }
 
-            public function preload(string $path, int $page = 1): string
+            public function preload(string $path, int $page = 1, Hints $hints = new Hints()): string
             {
+                $this->hint = $hints->size();
+
                 if ($this->fails || null === $this->png) {
                     throw new PreloadFailedException('failed');
                 }
@@ -177,6 +145,11 @@ final class PreloaderChainTest extends TestCase
             public function probe(string $path): ?Probe
             {
                 return $this->probe;
+            }
+
+            public function hint(): ?SizeHint
+            {
+                return $this->hint;
             }
         };
     }

@@ -30,4 +30,10 @@ final class TrimFilter implements FilterInterface
 
         $trimmed->clear();
     }
+
+    public function hints(array $options): iterable
+    {
+        // how much it cuts depends on the image
+        yield from [];
+    }
 }

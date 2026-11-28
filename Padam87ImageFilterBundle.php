@@ -19,6 +19,7 @@ use Padam87\ImageFilterBundle\ImageFilter;
 use Padam87\ImageFilterBundle\Message\FilterImageMessageHandler;
 use Padam87\ImageFilterBundle\Preloader\FfmpegPreloader;
 use Padam87\ImageFilterBundle\Preloader\GhostscriptPreloader;
+use Padam87\ImageFilterBundle\Preloader\ImagickReader;
 use Padam87\ImageFilterBundle\Preloader\MutoolPreloader;
 use Padam87\ImageFilterBundle\Preloader\OnFailure;
 use Padam87\ImageFilterBundle\Preloader\PreloaderChain;
@@ -47,9 +48,9 @@ class Padam87ImageFilterBundle extends AbstractBundle
      * The built-in preloaders: config key => class, priority (the first that handles a file wins), defaults
      */
     private const array PRELOADERS = [
-        'mutool' => [MutoolPreloader::class, 40, ['binary' => 'mutool', 'on_failure' => 'fail', 'timeout' => 60, 'resolution' => 144]],
-        'rsvg' => [RsvgPreloader::class, 30, ['binary' => 'rsvg-convert', 'on_failure' => 'fallback', 'timeout' => 30, 'width' => 2000]],
-        'ghostscript' => [GhostscriptPreloader::class, 20, ['binary' => 'gs', 'on_failure' => 'fallback', 'timeout' => 30, 'resolution' => 144]],
+        'mutool' => [MutoolPreloader::class, 40, ['binary' => 'mutool', 'on_failure' => 'fail', 'timeout' => 60, 'resolution' => 144, 'max_resolution' => 600]],
+        'rsvg' => [RsvgPreloader::class, 30, ['binary' => 'rsvg-convert', 'on_failure' => 'fallback', 'timeout' => 30, 'width' => 2000, 'max_size' => 8000]],
+        'ghostscript' => [GhostscriptPreloader::class, 20, ['binary' => 'gs', 'on_failure' => 'fallback', 'timeout' => 30, 'resolution' => 144, 'max_resolution' => 600]],
         'ffmpeg' => [FfmpegPreloader::class, 10, ['binary' => 'ffmpeg', 'ffprobe_binary' => 'ffprobe', 'on_failure' => 'fail', 'timeout' => 30, 'seek' => 1.0]],
     ];
 
@@ -117,7 +118,7 @@ class Padam87ImageFilterBundle extends AbstractBundle
                     ->booleanNode('passthrough')->defaultFalse()->info('Link images as they are; other sources are rendered')->end()
                     ->booleanNode('auto')->defaultFalse()->info('Generated on upload by ImageFilter::queue()')->end()
                     ->booleanNode('strip')->defaultTrue()->info('Remove the metadata (EXIF, comments)')->end()
-                    ->integerNode('resolution')->defaultValue(144)->info('DPI of vector sources Imagick reads itself')->end()
+                    ->integerNode('resolution')->defaultValue(144)->info('DPI of vector sources without a size hint (no filter that resizes)')->end()
                     ->arrayNode('filters')
                         ->useAttributeAsKey('name')
                         ->variablePrototype()->end()
@@ -151,6 +152,8 @@ class Padam87ImageFilterBundle extends AbstractBundle
                 ->tag(self::PRELOADER_TAG, ['priority' => $priority]);
         }
 
+        $services->set(ImagickReader::class);
+
         $services->set(PreloaderChain::class)
             ->args([tagged_iterator(self::PRELOADER_TAG), service('logger')->nullOnInvalid()])
             ->tag('monolog.logger', ['channel' => 'image_filter']);
@@ -170,6 +173,7 @@ class Padam87ImageFilterBundle extends AbstractBundle
             ->args([
                 service(PresetRegistry::class),
                 service(PreloaderChain::class),
+                service(ImagickReader::class),
                 service(FilterRegistry::class),
                 service(ResolveToken::class),
                 service('messenger.default_bus')->nullOnInvalid(),

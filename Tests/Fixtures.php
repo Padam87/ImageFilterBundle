@@ -47,7 +47,7 @@ trait Fixtures
      * @param list<PreloaderInterface>|null       $preloaders default: mutool and ghostscript, those installed (as
      *                                                       an app enables only what it has)
      */
-    protected function imageFilter(array $presets, ?array $preloaders = null, ?MessageBusInterface $bus = null, string $fallbackBaseUrl = ''): ImageFilter
+    protected function imageFilter(array $presets, ?array $preloaders = null, ?MessageBusInterface $bus = null, string $fallbackBaseUrl = '', string $fallbackSecret = ''): ImageFilter
     {
         $filters = [];
 
@@ -66,6 +66,7 @@ trait Fixtures
             $this->projectDir . '/public',
             'media',
             $fallbackBaseUrl,
+            $fallbackSecret,
         );
     }
 

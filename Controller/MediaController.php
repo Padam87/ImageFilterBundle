@@ -24,11 +24,14 @@ final class MediaController
     ) {
     }
 
-    public function resolve(Request $request): Response
+    /**
+     * @param string $path the requested file's path under the media directory
+     */
+    public function resolve(Request $request, string $path): Response
     {
         $token = $request->query->get('resolve');
 
-        if (!is_string($token) || null === $resolved = $this->imageFilter->resolve($token)) {
+        if (!is_string($token) || null === $resolved = $this->imageFilter->resolve($path, $token)) {
             throw new NotFoundHttpException();
         }
 

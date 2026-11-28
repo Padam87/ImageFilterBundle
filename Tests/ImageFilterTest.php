@@ -263,8 +263,9 @@ final class ImageFilterTest extends TestCase
 
         self::assertStringStartsWith('/media/thumbnail/public/uploads/photo_1.webp?t=' . filemtime($source) . '&resolve=', $url);
 
-        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
-        self::assertSame([$source, 1, 'thumbnail'], $imageFilter->resolve($query['resolve']));
+        [$path, $key] = self::resolveParts($url);
+        self::assertSame(22, strlen($key), 'a short key');
+        self::assertSame([$source, 1, 'thumbnail'], $imageFilter->resolve($path, $key));
 
         $imageFilter->apply($source, 1, 'thumbnail');
 
@@ -289,10 +290,79 @@ final class ImageFilterTest extends TestCase
 
     public function testResolveRejectsARemovedPreset(): void
     {
-        $token = $this->imageFilter(self::PRESETS + ['removed' => []])->getPublicUrl($this->image('a.png', 10, 10), 1, 'removed');
-        parse_str((string) parse_url((string) $token, PHP_URL_QUERY), $query);
+        [$path, $key] = self::resolveParts($this->imageFilter(self::PRESETS + ['removed' => []])->getPublicUrl($this->image('a.png', 10, 10), 1, 'removed'));
 
-        self::assertNull($this->imageFilter(self::PRESETS)->resolve($query['resolve']));
+        self::assertNull($this->imageFilter(self::PRESETS)->resolve($path, $key));
+    }
+
+    public function testResolveFindsTheSourceFromThePath(): void
+    {
+        $imageFilter = $this->imageFilter(self::PRESETS);
+        $jpeg = $this->image('photo.jpg', 40, 20, 'red', 'jpg');
+        // another source of the same name, not an image: its thumbnail would have the same path, the image wins
+        file_put_contents($this->projectDir . '/public/uploads/photo.txt', 'not an image');
+
+        foreach (['versioned', 'passthrough', 'thumbnail'] as $preset) {
+            [$path, $key] = self::resolveParts($imageFilter->getPublicUrl($jpeg, 1, $preset));
+
+            self::assertSame([$jpeg, 1, $preset], $imageFilter->resolve($path, $key), $preset);
+        }
+    }
+
+    public function testResolveRejectsAKeyOfAnotherFile(): void
+    {
+        $imageFilter = $this->imageFilter(self::PRESETS);
+        [$path, $key] = self::resolveParts($imageFilter->getPublicUrl($this->image('a.png', 10, 10), 1, 'thumbnail'));
+        [$other] = self::resolveParts($imageFilter->getPublicUrl($this->image('b.png', 10, 10), 1, 'thumbnail'));
+
+        self::assertNull($imageFilter->resolve($other, $key), 'another source');
+        self::assertNull($imageFilter->resolve(str_replace('_1.webp', '_2.webp', $path), $key), 'another page');
+        self::assertNull($imageFilter->resolve(str_replace('thumbnail/', 'original/', $path), $key), 'another preset');
+        self::assertNull($imageFilter->resolve('thumbnail/../../../etc/passwd', $key));
+    }
+
+    public function testResolveOfAMissingSource(): void
+    {
+        $imageFilter = $this->imageFilter(self::PRESETS);
+        $source = $this->image('gone.png', 10, 10);
+        [$path, $key] = self::resolveParts($imageFilter->getPublicUrl($source, 1, 'thumbnail'));
+        unlink($source);
+
+        self::assertNull($imageFilter->resolve($path, $key));
+    }
+
+    public function testASourceOutsideTheProjectHasNoKey(): void
+    {
+        $outside = sys_get_temp_dir() . '/outside_' . bin2hex(random_bytes(4)) . '.png';
+        copy($this->image('a.png', 10, 10), $outside);
+
+        try {
+            self::assertStringNotContainsString('resolve=', (string) $this->imageFilter(self::PRESETS)->getPublicUrl($outside));
+        } finally {
+            unlink($outside);
+        }
+    }
+
+    public function testFallbackKeyIsTheOtherHosts(): void
+    {
+        $local = $this->imageFilter(self::PRESETS, fallbackBaseUrl: 'https://example.com', fallbackSecret: 'remote secret');
+        [$path, $key] = self::resolveParts((string) $local->getFallbackUrl($this->projectDir . '/public/uploads/gone.jpg', 1, 'thumbnail'));
+
+        self::assertSame('thumbnail/public/uploads/gone_1.webp', $path);
+        self::assertTrue(new \Padam87\ImageFilterBundle\Url\ResolveToken('remote secret')->verify($path, $key));
+        self::assertFalse(new \Padam87\ImageFilterBundle\Url\ResolveToken('test secret')->verify($path, $key));
+    }
+
+    /**
+     * The path under the media directory and the resolve key of a url
+     *
+     * @return array{string, string}
+     */
+    private static function resolveParts(?string $url): array
+    {
+        parse_str((string) parse_url((string) $url, PHP_URL_QUERY), $query);
+
+        return [rawurldecode(preg_replace('~^(?:https?://[^/]+)?/media/~', '', (string) parse_url((string) $url, PHP_URL_PATH))), (string) ($query['resolve'] ?? '')];
     }
 
     public function testClearCache(): void

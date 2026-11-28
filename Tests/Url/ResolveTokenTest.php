@@ -9,44 +9,40 @@ use PHPUnit\Framework\TestCase;
 
 final class ResolveTokenTest extends TestCase
 {
-    public function testRoundTrip(): void
+    private const string PATH = 'thumbnail/v2/public/uploads/a b_1.webp';
+
+    public function testShortUrlSafeAndDeterministic(): void
     {
         $token = new ResolveToken('secret');
+        $encoded = $token->encode(self::PATH);
 
-        self::assertSame(['/app/public/uploads/a b.pdf', 2, 'thumbnail'], $token->decode($token->encode('/app/public/uploads/a b.pdf', 2, 'thumbnail')));
+        self::assertSame(22, strlen($encoded));
+        self::assertMatchesRegularExpression('~^[A-Za-z0-9_-]{22}$~', $encoded);
+        self::assertSame($encoded, $token->encode(self::PATH));
     }
 
-    public function testDeterministicAndUrlSafe(): void
+    public function testVerify(): void
     {
         $token = new ResolveToken('secret');
-        $encoded = $token->encode('/app/a.png', 1, 'original');
+        $encoded = $token->encode(self::PATH);
 
-        self::assertSame($encoded, $token->encode('/app/a.png', 1, 'original'));
-        self::assertNotSame($encoded, $token->encode('/app/a.png', 2, 'original'));
-        self::assertMatchesRegularExpression('~^[A-Za-z0-9_-]+$~', $encoded);
-        self::assertStringNotContainsString('app', base64_decode(strtr($encoded, '-_', '+/')), 'the path is not readable from it');
-    }
-
-    public function testAChangedKeyIsRejected(): void
-    {
-        $token = new ResolveToken('secret');
-        $encoded = $token->encode('/app/a.png', 1, 'original');
-        $changed = substr($encoded, 0, -2) . ('A' === $encoded[-2] ? 'B' : 'A') . $encoded[-1];
-
-        self::assertNull($token->decode($changed));
-        self::assertNull($token->decode('not a token'));
-        self::assertNull($token->decode(''));
+        self::assertTrue($token->verify(self::PATH, $encoded));
+        self::assertFalse($token->verify('thumbnail/v2/public/uploads/a b_2.webp', $encoded), 'another page');
+        self::assertFalse($token->verify('original/public/uploads/a b_1.webp', $encoded), 'another preset');
+        self::assertFalse($token->verify(self::PATH, substr($encoded, 0, -1) . ('A' === $encoded[-1] ? 'B' : 'A')), 'changed');
+        self::assertFalse($token->verify(self::PATH, ''));
     }
 
     public function testAnotherSecretsKeyIsRejected(): void
     {
-        self::assertNull(new ResolveToken('secret')->decode(new ResolveToken('other')->encode('/app/a.png', 1, 'original')));
+        self::assertFalse(new ResolveToken('secret')->verify(self::PATH, new ResolveToken('other')->encode(self::PATH)));
     }
 
     public function testEncodedForAnotherHost(): void
     {
-        $encoded = new ResolveToken('local')->encode('/app/a.png', 1, 'original', 'remote');
+        $encoded = new ResolveToken('local')->encode(self::PATH, 'remote');
 
-        self::assertSame(['/app/a.png', 1, 'original'], new ResolveToken('remote')->decode($encoded));
+        self::assertTrue(new ResolveToken('remote')->verify(self::PATH, $encoded));
+        self::assertFalse(new ResolveToken('local')->verify(self::PATH, $encoded));
     }
 }

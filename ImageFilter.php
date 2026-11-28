@@ -230,8 +230,9 @@ class ImageFilter
         $target = $this->getFilteredFile($path, $page, $preset)->getPathname();
         $url = $this->publicPath($target) . '?t=' . (is_file($path) ? filemtime($path) : 0);
 
-        if (!is_file($target)) {
-            $url .= '&resolve=' . $this->token->encode($path, $page, $preset);
+        // a source outside the project has no path the MediaController could find it by: generate it with apply()
+        if (!is_file($target) && !$this->isExternal($path)) {
+            $url .= '&resolve=' . $this->token->encode($this->mediaPath($target));
         }
 
         return $url;
@@ -251,8 +252,8 @@ class ImageFilter
         $target = $this->getFilteredFile($path, $page, $preset, $mimeType)->getPathname();
         $url = rtrim($this->fallbackBaseUrl, '/') . $this->publicPath($target);
 
-        if ('' !== $this->fallbackSecret) {
-            $url .= '?resolve=' . $this->token->encode($path, $page, $preset, $this->fallbackSecret);
+        if ('' !== $this->fallbackSecret && !$this->isExternal($path)) {
+            $url .= '?resolve=' . $this->token->encode($this->mediaPath($target), $this->fallbackSecret);
         }
 
         return $url;
@@ -325,19 +326,51 @@ class ImageFilter
     }
 
     /**
-     * The source, the page and the preset of a resolve key; null for a key not signed here, or of an unknown preset
+     * The source, the page and the preset of a requested file, found from its path under the media directory:
+     * <preset>[/v<version>]/<source path without its extension>_<page>.<format>. The source is the file of that name
+     * (with any extension) whose preset file is exactly this one.
      *
-     * @return array{string, int, string}|null
+     * @param string $mediaPath the requested file's path under the media directory
+     * @param string $token     its resolve key
+     *
+     * @return array{string, int, string}|null null for a key not signed here, an unknown preset or version, a source
+     *                                         that is gone
      */
-    public function resolve(string $token): ?array
+    public function resolve(string $mediaPath, string $token): ?array
     {
-        $resolved = $this->token->decode($token);
+        $mediaPath = ltrim(str_replace('\\', '/', $mediaPath), '/');
 
-        if (null === $resolved || !$this->presets->has($resolved[2])) {
+        if (str_contains('/' . $mediaPath . '/', '/../') || !$this->token->verify($mediaPath, $token)) {
             return null;
         }
 
-        return $resolved;
+        $segments = explode('/', $mediaPath);
+        $name = array_shift($segments);
+
+        if (!$this->presets->has($name)) {
+            return null;
+        }
+
+        $preset = $this->presets->get($name);
+
+        if (null !== $preset->version && array_shift($segments) !== 'v' . $preset->version) {
+            return null;
+        }
+
+        if (!preg_match('~^(.+)_(\d+)\.[A-Za-z0-9]+$~', implode('/', $segments), $m) || str_starts_with($m[1], '_external/')) {
+            return null;
+        }
+
+        [$relative, $page] = [$m[1], (int) $m[2]];
+        $expected = $this->mediaRoot() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $mediaPath);
+
+        foreach ($this->sources($this->projectDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative)) as $source) {
+            if ($this->target($source, $page, $preset, $this->mimeType($source)) === $expected) {
+                return [$source, $page, $name];
+            }
+        }
+
+        return null;
     }
 
     public function projectDir(): string
@@ -378,6 +411,41 @@ class ImageFilter
             $preset->directory(),
             $this->relativePath($path) . '_' . $page . '.' . $format,
         ]);
+    }
+
+    /**
+     * The files a source path without its extension can be: the path itself, or with any one extension
+     *
+     * @return list<string>
+     */
+    private function sources(string $base): array
+    {
+        $sources = is_file($base) ? [$base] : [];
+
+        foreach (glob(addcslashes($base, '*?[]\\') . '.*', GLOB_NOSORT) ?: [] as $file) {
+            if (is_file($file) && !str_contains(substr($file, strlen($base) + 1), '.')) {
+                $sources[] = $file;
+            }
+        }
+
+        // two sources of the same name have the same preset files (the extension is not in their path): the image
+        // one first, then by name
+        usort($sources, fn (string $a, string $b) => [!str_starts_with($this->mimeType($a), 'image/'), $a] <=> [!str_starts_with($this->mimeType($b), 'image/'), $b]);
+
+        return $sources;
+    }
+
+    /**
+     * The file's path under the media directory, with forward slashes: what a resolve key signs
+     */
+    private function mediaPath(string $target): string
+    {
+        return str_replace(DIRECTORY_SEPARATOR, '/', substr($target, strlen($this->mediaRoot()) + 1));
+    }
+
+    private function isExternal(string $path): bool
+    {
+        return !str_starts_with($path, $this->projectDir . DIRECTORY_SEPARATOR);
     }
 
     private function publicPath(string $target): string

@@ -240,5 +240,7 @@ final class MonoFilter implements FilterInterface
 
 ## Security
 
-A resolve key holds the source's path, the page and the preset, encrypted and authenticated with libsodium
-(`secretbox`, keyed by `secret`): it shows no server paths, and can't be changed to another file or preset.
+A resolve key signs the file's path under the media directory (the preset, its version, the source and the page):
+an HMAC-SHA256 keyed by `secret`, its first 16 bytes, 22 characters. The MediaController finds the source from the
+path, so a key can't be moved to another file, preset or page, and shows nothing the url doesn't. Sources outside the
+project have no such path: their urls have no key, generate them with `apply()`.

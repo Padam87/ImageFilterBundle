@@ -5,63 +5,37 @@ declare(strict_types=1);
 namespace Padam87\ImageFilterBundle\Url;
 
 /**
- * The resolve key of the url of a file not generated yet: the source, the page and the preset, encrypted and
- * authenticated (libsodium secretbox), so it neither shows the server's paths nor can be changed to another file.
+ * The resolve key of the url of a file not generated yet: a signature of the file's path under the media directory,
+ * which names the preset, its version, the source and the page. The MediaController finds the source from the path,
+ * so the key only proves that this server made the url: an HMAC-SHA256, its first 16 bytes, 22 characters.
  *
- * Deterministic (the nonce is derived from the content), so a page's urls don't change between requests.
+ * Short on purpose: a page lists many images (a menu with hundreds of srcsets), and a key is all randomness, which
+ * gzip can't compress.
  */
 final class ResolveToken
 {
+    private const int BYTES = 16;
+
     public function __construct(private string $secret)
     {
     }
 
-    public function encode(string $path, int $page, string $preset, ?string $secret = null): string
-    {
-        $key = $this->key($secret ?? $this->secret);
-        $message = json_encode([$path, $page, $preset], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        $nonce = substr(hash_hmac('sha256', $message, $key, true), 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
-
-        return sodium_bin2base64($nonce . sodium_crypto_secretbox($message, $nonce, $key), SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING);
-    }
-
     /**
-     * @return array{string, int, string}|null the source, the page and the preset; null for a key not signed by
-     *                                          this secret, or changed
+     * @param string $path the file's path under the media directory, with forward slashes:
+     *                     <preset>[/v<version>]/<source>_<page>.<format>
      */
-    public function decode(string $token): ?array
+    public function encode(string $path, ?string $secret = null): string
     {
-        try {
-            $raw = sodium_base642bin($token, SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING);
-        } catch (\SodiumException) {
-            return null;
-        }
-
-        if (strlen($raw) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
-            return null;
-        }
-
-        $message = sodium_crypto_secretbox_open(
-            substr($raw, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES),
-            substr($raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES),
-            $this->key($this->secret),
-        );
-
-        if (false === $message) {
-            return null;
-        }
-
-        $data = json_decode($message, true);
-
-        if (!is_array($data) || !is_string($data[0] ?? null) || !is_int($data[1] ?? null) || !is_string($data[2] ?? null)) {
-            return null;
-        }
-
-        return [$data[0], $data[1], $data[2]];
+        return rtrim(strtr(base64_encode($this->sign($path, $secret ?? $this->secret)), '+/', '-_'), '=');
     }
 
-    private function key(string $secret): string
+    public function verify(string $path, string $token): bool
     {
-        return sodium_crypto_generichash('padam87_image_filter:' . $secret, '', SODIUM_CRYPTO_SECRETBOX_KEYBYTES);
+        return hash_equals($this->encode($path), $token);
+    }
+
+    private function sign(string $path, string $secret): string
+    {
+        return substr(hash_hmac('sha256', 'padam87_image_filter:' . $path, $secret, true), 0, self::BYTES);
     }
 }

@@ -68,11 +68,15 @@ final class TestKernel extends Kernel
                 // no transport: the queued messages are handled right away
                 'enabled' => true,
             ],
+            'session' => [
+                'storage_factory_id' => 'session.storage.factory.mock_file',
+            ],
         ]);
 
         // the framework's logger writes to stderr
         $container->services()->set('logger', \Psr\Log\NullLogger::class);
         $container->services()->set(GrayscaleFilter::class)->autoconfigure();
+        $container->services()->set(SessionStartingListener::class)->autoconfigure();
 
         $container->extension('padam87_image_filter', [
             'placeholder' => '%kernel.project_dir%/public/placeholder.png',

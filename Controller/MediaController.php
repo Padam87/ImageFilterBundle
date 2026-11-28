@@ -9,6 +9,7 @@ use Padam87\ImageFilterBundle\ImageFilter;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\EventListener\AbstractSessionListener;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -48,6 +49,9 @@ final class MediaController
         $response->setPublic();
         $response->setMaxAge(31536000);
         $response->setImmutable();
+        // nothing of the session is in it: the session listener would make it private and uncached when the app has
+        // started one in the request (a firewall, a locale listener)
+        $response->headers->set(AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER, 'true');
 
         return $response;
     }

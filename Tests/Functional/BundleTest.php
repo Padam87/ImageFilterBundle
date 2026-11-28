@@ -79,6 +79,19 @@ final class BundleTest extends TestCase
         self::assertStringContainsString('immutable', (string) $response->headers->get('Cache-Control'));
     }
 
+    public function testCachedThoughTheAppStartedASession(): void
+    {
+        $url = (string) $this->imageFilter()->getPublicUrl($this->image('photo.png', 400, 200), 1, 'thumbnail');
+
+        $response = $this->kernel->handle(Request::create($url));
+        $cacheControl = (string) $response->headers->get('Cache-Control');
+
+        self::assertStringContainsString('public', $cacheControl);
+        self::assertStringContainsString('max-age=31536000', $cacheControl);
+        self::assertStringNotContainsString('private', $cacheControl);
+        self::assertFalse($response->headers->has('Symfony-Session-NoAutoCacheControl'), 'the internal header is not sent');
+    }
+
     public function testWithoutAKeyNotFound(): void
     {
         $this->expectException(NotFoundHttpException::class);

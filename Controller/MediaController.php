@@ -1,0 +1,67 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Padam87\ImageFilterBundle\Controller;
+
+use Padam87\ImageFilterBundle\Exception\ImageFilterException;
+use Padam87\ImageFilterBundle\ImageFilter;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+/**
+ * A request lands here when the file is not there (the web server serves the generated ones): with a resolve key,
+ * the file is generated and served.
+ */
+final class MediaController
+{
+    public function __construct(
+        private ImageFilter $imageFilter,
+        private ?string $placeholder = null,
+    ) {
+    }
+
+    public function resolve(Request $request): Response
+    {
+        $token = $request->query->get('resolve');
+
+        if (!is_string($token) || null === $resolved = $this->imageFilter->resolve($token)) {
+            throw new NotFoundHttpException();
+        }
+
+        [$path, $page, $preset] = $resolved;
+
+        try {
+            $generated = $this->imageFilter->apply($path, $page, $preset);
+        } catch (ImageFilterException) {
+            $generated = false;
+        }
+
+        if (!$generated) {
+            return $this->placeholder();
+        }
+
+        $response = new BinaryFileResponse($this->imageFilter->getFilteredFile($path, $page, $preset));
+        // the url changes with the source (t) and the preset's version
+        $response->setPublic();
+        $response->setMaxAge(31536000);
+        $response->setImmutable();
+
+        return $response;
+    }
+
+    private function placeholder(): Response
+    {
+        if (null === $this->placeholder || !is_file($this->placeholder)) {
+            throw new NotFoundHttpException();
+        }
+
+        $response = new BinaryFileResponse($this->placeholder);
+        // not cached: the next upload or deploy may fix it
+        $response->headers->set('Cache-Control', 'no-store');
+
+        return $response;
+    }
+}

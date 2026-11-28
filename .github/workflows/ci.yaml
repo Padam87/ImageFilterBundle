@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - "main"
+  push:
+    branches:
+      - "main"
+
+jobs:
+  phpunit:
+    name: "PHPUnit (${{ matrix.tools }} tools)"
+    runs-on: "ubuntu-24.04"
+
+    strategy:
+      matrix:
+        php-version:
+          - "8.4"
+          - "8.5"
+        # with and without the preloaders' tools: Imagick reads the files itself then
+        tools:
+          - "all"
+          - "none"
+
+    steps:
+      - name: "Checkout"
+        uses: "actions/checkout@v4"
+
+      - name: "Install the preloaders' tools"
+        if: "matrix.tools == 'all'"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mupdf-tools ghostscript librsvg2-bin ffmpeg
+
+      - name: "Install PHP"
+        uses: "shivammathur/setup-php@v2"
+        with:
+          php-version: "${{ matrix.php-version }}"
+          extensions: "imagick, sodium"
+          coverage: "none"
+          ini-values: "zend.assertions=1"
+
+      - name: "Install dependencies with Composer"
+        uses: "ramsey/composer-install@v3"
+
+      - name: "Run PHPUnit"
+        run: "vendor/bin/phpunit --display-skipped"
